@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>AI Orchestration Engine</title>
+    <link rel="stylesheet" href="/static/styles.css" />
+  </head>
+  <body>
+    <main class="container">
+      <header class="header">
+        <h1>AI Orchestration Engine</h1>
+        <p>
+          Paste a message and get structured action items in JSON.
+        </p>
+      </header>
+
+      <section class="panel">
+        <form id="analyze-form">
+          <label class="label" for="text">Message</label>
+          <textarea
+            id="text"
+            name="text"
+            rows="8"
+            placeholder="Paste an email, chat message, or note..."
+            required
+          ></textarea>
+
+          <div class="row">
+            <div class="field">
+              <label class="label" for="today">Base date (optional)</label>
+              <input type="date" id="today" name="today" />
+            </div>
+            <div class="actions">
+              <button type="button" id="sample-btn">Load sample</button>
+              <button type="submit" id="analyze-btn">Analyze</button>
+            </div>
+          </div>
+        </form>
+      </section>
+
+      <section class="panel">
+        <div class="output-header">
+          <h2>Output</h2>
+          <span id="status" class="status"></span>
+        </div>
+        <pre id="output" class="output">{}</pre>
+      </section>
+    </main>
+
+    <script src="/static/app.js"></script>
+  </body>
+</html>
