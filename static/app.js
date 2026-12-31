@@ -8,6 +8,14 @@ const sampleText =
   "Please send the slides before that. " +
   "If possible, remind me next week to review the final report.";
 
+// The user's own date, so "today" is right even if the server is elsewhere.
+function localToday() {
+  const now = new Date();
+  const month = String(now.getMonth() + 1).padStart(2, "0");
+  const day = String(now.getDate()).padStart(2, "0");
+  return `${now.getFullYear()}-${month}-${day}`;
+}
+
 function setStatus(message) {
   statusEl.textContent = message;
 }
@@ -26,7 +34,7 @@ form.addEventListener("submit", async (event) => {
   setStatus("Analyzing...");
 
   const text = document.getElementById("text").value.trim();
-  const today = document.getElementById("today").value;
+  const today = document.getElementById("today").value || localToday();
 
   if (!text) {
     setStatus("Please enter a message.");
