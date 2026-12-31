@@ -521,6 +521,12 @@ def _parse_args() -> argparse.Namespace:
         dest="today",
         help="Base date in YYYY-MM-DD for relative times.",
     )
+    parser.add_argument(
+        "--engine",
+        choices=("auto", "rules"),
+        default="auto",
+        help="auto: local AI with a rules fallback (default). rules: no AI.",
+    )
     return parser.parse_args()
 
 
@@ -538,7 +544,9 @@ def main() -> None:
         except ValueError:
             base_date = None
 
-    result = analyze_text(text, base_date=base_date)
+    from engine import analyze_message  # engine imports this module
+
+    result = analyze_message(text, base_date=base_date, engine=args.engine)
     print(json.dumps(result, ensure_ascii=True, indent=2))
 
 

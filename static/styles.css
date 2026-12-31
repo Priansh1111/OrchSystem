@@ -40,6 +40,7 @@ body {
 }
 
 textarea,
+select,
 input[type="date"] {
   width: 100%;
   padding: 12px;
@@ -148,6 +149,7 @@ body {
 }
 
 textarea,
+select,
 input[type="date"] {
   width: 100%;
   padding: 12px;
