@@ -79,6 +79,17 @@ MONTHS = {
 }
 
 
+# Whole words only, so "locally" is not a "call"; allows "calls" and "syncing".
+MEETING_RE = re.compile(
+    rf"\b(?:{'|'.join(sorted(MEETING_KEYWORDS))})(?:s|es|ing|ings)?\b", re.I
+)
+AMBIGUOUS_TIME_RE = re.compile(
+    rf"\b(?:{'|'.join(sorted(AMBIGUOUS_TIME_PHRASES))})\b", re.I
+)
+WEEKDAY_RE = re.compile(rf"\b(?:(next|this)\s+)?({'|'.join(WEEKDAYS)})\b")
+BULLET_RE = re.compile(r"^(?:[-*\u2022\u2013]|\d+[.)])\s+")
+
+
 def _normalize(text: str) -> str:
     return re.sub(r"\s+", " ", text.strip())
 
@@ -87,10 +98,36 @@ def _ensure_sentence_spacing(text: str) -> str:
     return re.sub(r"([.!?])(?=[A-Za-z0-9])", r"\1 ", text)
 
 
+def _split_lines(text: str) -> list[str]:
+    """Split on line breaks, rejoining sentences that were wrapped mid-line."""
+    lines: list[str] = []
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line:
+            lines.append("")
+            continue
+        content = BULLET_RE.sub("", line)
+        is_wrapped = (
+            content == line
+            and line[0].islower()
+            and lines
+            and lines[-1]
+            and lines[-1][-1] not in ".!?:;"
+        )
+        if is_wrapped:
+            lines[-1] = f"{lines[-1]} {line}"
+        else:
+            lines.append(content)
+    return [line for line in lines if line]
+
+
 def _split_sentences(text: str) -> list[str]:
-    text = text.replace("\n", ". ")
-    parts = re.split(r"(?<=[.!?])\s+", text)
-    return [p.strip() for p in parts if p.strip()]
+    sentences = []
+    for line in _split_lines(text):
+        line = _normalize(_ensure_sentence_spacing(line))
+        parts = re.split(r"(?<=[.!?])\s+", line)
+        sentences.extend(p.strip() for p in parts if p.strip())
+    return sentences
 
 
 def _priority_from_text(text: str) -> str:
@@ -104,9 +141,9 @@ def _priority_from_text(text: str) -> str:
 
 def _parse_time(text: str) -> tuple[str | None, float]:
     text_l = text.lower()
-    if "noon" in text_l:
+    if re.search(r"\bnoon\b", text_l):
         return "12:00", 0.85
-    if "midnight" in text_l:
+    if re.search(r"\bmidnight\b", text_l):
         return "00:00", 0.85
 
     match = re.search(r"\b(\d{1,2})(?::(\d{2}))?\s*(am|pm)\b", text_l)
@@ -128,11 +165,8 @@ def _parse_time(text: str) -> tuple[str | None, float]:
 
 
 def _extract_ambiguous_time_phrase(text: str) -> str:
-    text_l = text.lower()
-    for phrase in AMBIGUOUS_TIME_PHRASES:
-        if phrase in text_l:
-            return phrase
-    return ""
+    match = AMBIGUOUS_TIME_RE.search(text)
+    return match.group(0).lower() if match else ""
 
 
 def _parse_date(text: str, base_date: date) -> tuple[str | None, bool, float]:
@@ -150,15 +184,6 @@ def _parse_date(text: str, base_date: date) -> tuple[str | None, bool, float]:
     # this week is ambiguous too
     if "this week" in text_l:
         return None, True, 0.5
-
-    for weekday, idx in WEEKDAYS.items():
-        if f"next {weekday}" in text_l:
-            days_ahead = (idx - base_date.weekday() + 7) % 7
-            days_ahead = 7 if days_ahead == 0 else days_ahead
-            return (base_date + timedelta(days=days_ahead)).isoformat(), False, 0.75
-        if f"this {weekday}" in text_l:
-            days_ahead = (idx - base_date.weekday()) % 7
-            return (base_date + timedelta(days=days_ahead)).isoformat(), False, 0.7
 
     # ISO date
     match = re.search(r"\b(\d{4})-(\d{2})-(\d{2})\b", text_l)
@@ -194,6 +219,21 @@ def _parse_date(text: str, base_date: date) -> tuple[str | None, bool, float]:
             return date(year, month, day).isoformat(), False, 0.75
         except ValueError:
             return None, True, 0.2
+
+    # Weekday name. An explicit date above wins, as in "Friday, March 6".
+    match = WEEKDAY_RE.search(text_l)
+    if match:
+        qualifier, weekday = match.groups()
+        days_ahead = (WEEKDAYS[weekday] - base_date.weekday()) % 7
+        # Only "this Friday" can mean today; otherwise use the coming one.
+        if days_ahead == 0 and qualifier != "this":
+            days_ahead = 7
+        confidence = 0.75 if qualifier == "next" else 0.7
+        return (
+            (base_date + timedelta(days=days_ahead)).isoformat(),
+            False,
+            confidence,
+        )
 
     return None, False, 0.0
 
@@ -250,12 +290,22 @@ def _extract_deadline(
     return deadline, clarifications, confidence
 
 
+def _nearest_meeting_time(
+    index: int, meeting_times: list[tuple[int, str]]
+) -> str | None:
+    """Time of the latest meeting mentioned up to this sentence, else the first."""
+    earlier = [when for i, when in meeting_times if i <= index]
+    if earlier:
+        return earlier[-1]
+    return meeting_times[0][1] if meeting_times else None
+
+
 def _extract_tasks(
-    sentences: list[str], base_date: date, meeting_deadline: str | None
+    sentences: list[str], base_date: date, meeting_times: list[tuple[int, str]]
 ) -> tuple[list[dict], list[str]]:
     tasks = []
     clarifications = []
-    for sentence in sentences:
+    for index, sentence in enumerate(sentences):
         sentence_l = sentence.lower()
         assigned_to = ""
         description = ""
@@ -289,7 +339,7 @@ def _extract_tasks(
             continue
 
         deadline, deadline_clarifications, deadline_conf = _extract_deadline(
-            sentence, base_date, meeting_deadline
+            sentence, base_date, _nearest_meeting_time(index, meeting_times)
         )
         clarifications.extend(deadline_clarifications)
 
@@ -306,41 +356,49 @@ def _extract_tasks(
     return tasks, clarifications
 
 
-def _extract_meeting(sentences: list[str], base_date: date) -> tuple[dict, list[str]]:
-    meeting = {
-        "exists": False,
-        "title": "",
-        "date": "",
-        "time": "",
-        "participants": [],
-        "confidence": 0.0,
-    }
+def _extract_meetings(
+    sentences: list[str], base_date: date
+) -> tuple[list[dict], list[str], list[tuple[int, str]]]:
+    """Return meetings, clarifications, and (sentence index, time) pairs."""
+    meetings = []
     clarifications = []
+    meeting_times = []
 
-    for sentence in sentences:
-        sentence_l = sentence.lower()
-        if not any(k in sentence_l for k in MEETING_KEYWORDS):
+    for index, sentence in enumerate(sentences):
+        if not MEETING_RE.search(sentence):
             continue
-
-        meeting["exists"] = True
-        meeting["title"] = _extract_title(sentence)
-        meeting["participants"] = _find_participants(sentence)
 
         date_str, date_ambiguous, date_conf = _parse_date(sentence, base_date)
         time_str, time_conf = _parse_time(sentence)
+        participants = _find_participants(sentence)
 
-        if date_str:
-            meeting["date"] = date_str
-        if time_str:
-            meeting["time"] = time_str
+        # "The meeting will be short" refers to a meeting we already have.
+        has_details = date_str or time_str or date_ambiguous or participants
+        if meetings and not has_details:
+            continue
 
-        if date_ambiguous or (meeting["date"] == "" and "next" in sentence_l):
+        # The same date and time again is a repeat mention, not a new meeting.
+        if date_str and time_str and any(
+            m["date"] == date_str and m["time"] == time_str for m in meetings
+        ):
+            continue
+
+        if date_ambiguous or (not date_str and "next" in sentence.lower()):
             clarifications.append("Exact date needed for meeting")
 
-        meeting["confidence"] = round(max(0.6, date_conf, time_conf), 2)
-        break
+        meetings.append(
+            {
+                "title": _extract_title(sentence),
+                "date": date_str or "",
+                "time": time_str or "",
+                "participants": participants,
+                "confidence": round(max(0.6, date_conf, time_conf), 2),
+            }
+        )
+        if date_str:
+            meeting_times.append((index, f"{date_str} {time_str or ''}".strip()))
 
-    return meeting, clarifications
+    return meetings, clarifications, meeting_times
 
 
 def _extract_reminders(sentences: list[str], base_date: date) -> tuple[list[dict], list[str]]:
@@ -428,21 +486,13 @@ def _extract_followups(sentences: list[str], base_date: date) -> tuple[list[dict
 
 
 def analyze_text(text: str, base_date: date | None = None) -> dict:
-    base_date = base_date or datetime.utcnow().date()
-    text = _ensure_sentence_spacing(text)
-    text = _normalize(text)
+    base_date = base_date or date.today()
     sentences = _split_sentences(text)
 
-    meeting, meeting_clarifications = _extract_meeting(sentences, base_date)
-    meeting_deadline = ""
-    if meeting["date"]:
-        meeting_deadline = meeting["date"]
-        if meeting["time"]:
-            meeting_deadline = f"{meeting_deadline} {meeting['time']}"
-
-    tasks, task_clarifications = _extract_tasks(
-        sentences, base_date, meeting_deadline or None
+    meetings, meeting_clarifications, meeting_times = _extract_meetings(
+        sentences, base_date
     )
+    tasks, task_clarifications = _extract_tasks(sentences, base_date, meeting_times)
     reminders, reminder_clarifications = _extract_reminders(sentences, base_date)
     follow_ups, followup_clarifications = _extract_followups(sentences, base_date)
 
@@ -453,7 +503,7 @@ def analyze_text(text: str, base_date: date | None = None) -> dict:
     clarifications.extend(followup_clarifications)
 
     return {
-        "meeting": meeting,
+        "meetings": meetings,
         "tasks": tasks,
         "reminders": reminders,
         "follow_ups": follow_ups,

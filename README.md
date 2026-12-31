@@ -29,20 +29,30 @@ python app.py
 
 Open `http://127.0.0.1:5000` in your browser.
 
+Debug mode is off by default. Set the environment variable `FLASK_DEBUG=1` to
+turn it on for local development.
+
+## Tests
+
+```
+python -m unittest
+```
+
 ## Output
 
 The script prints strict JSON with this structure:
 
 ```
 {
-  "meeting": {
-    "exists": true/false,
-    "title": "",
-    "date": "",
-    "time": "",
-    "participants": [],
-    "confidence": 0-1
-  },
+  "meetings": [
+    {
+      "title": "",
+      "date": "",
+      "time": "",
+      "participants": [],
+      "confidence": 0-1
+    }
+  ],
   "tasks": [
     {
       "description": "",
