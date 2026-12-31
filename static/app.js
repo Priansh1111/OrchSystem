@@ -35,6 +35,7 @@ form.addEventListener("submit", async (event) => {
 
   const text = document.getElementById("text").value.trim();
   const today = document.getElementById("today").value || localToday();
+  const engine = document.getElementById("engine").value;
 
   if (!text) {
     setStatus("Please enter a message.");
@@ -47,7 +48,7 @@ form.addEventListener("submit", async (event) => {
       headers: {
         "Content-Type": "application/json",
       },
-      body: JSON.stringify({ text, today }),
+      body: JSON.stringify({ text, today, engine }),
     });
 
     const data = await response.json();
@@ -57,7 +58,9 @@ form.addEventListener("submit", async (event) => {
     }
 
     setOutput(data);
-    setStatus("Done.");
+    setStatus(
+      data.engine === "ai" ? "Done, using local AI." : data.notice || "Done, using rules."
+    );
   } catch (error) {
     setStatus("Network error.");
   }

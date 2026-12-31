@@ -113,13 +113,14 @@ class ApiTests(unittest.TestCase):
 
     def test_analyze(self):
         response = self.client.post(
-            "/api/analyze", json={"text": "Meet on Friday.", "today": "2026-02-28"}
+            "/api/analyze",
+            json={"text": "Meet on Friday.", "today": "2026-02-28", "engine": "rules"}
         )
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.get_json()["meetings"][0]["date"], "2026-03-06")
 
     def test_bad_input(self):
-        for body in ({}, {"text": "Hi", "today": "nope"}):
+        for body in ({}, {"text": "Hi", "today": "nope"}, {"text": "Hi", "engine": "x"}):
             with self.subTest(body):
                 response = self.client.post("/api/analyze", json=body)
                 self.assertEqual(response.status_code, 400)

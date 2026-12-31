@@ -31,6 +31,13 @@
               <label class="label" for="today">Base date (optional)</label>
               <input type="date" id="today" name="today" />
             </div>
+            <div class="field">
+              <label class="label" for="engine">Engine</label>
+              <select id="engine" name="engine">
+                <option value="auto">Local AI (falls back to rules)</option>
+                <option value="rules">Rules only (instant)</option>
+              </select>
+            </div>
             <div class="actions">
               <button type="button" id="sample-btn">Load sample</button>
               <button type="submit" id="analyze-btn">Analyze</button>
